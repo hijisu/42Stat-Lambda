@@ -1,15 +1,18 @@
 import { CampusUserUpdator } from '#lambda/campusUser/campusUser.js';
+import { CoalitionUpdator } from '#lambda/coalition/coalition.js';
 import { CoalitionsUserUpdator } from '#lambda/coalitionsUser/coalitionsUser.js';
 import { CursusUserUpdator } from '#lambda/cursusUser/cursusUser.js';
 import { EventUpdator } from '#lambda/event/event.js';
 import { EventsUserUpdator } from '#lambda/eventsUser/eventsUser.js';
 import { ExamUpdator } from '#lambda/exam/exam.js';
 import { LocationUpdator } from '#lambda/location/location.js';
+import { LevelUpdator } from '#lambda/level/level.js';
 import { LOG_COLLECTION, LambdaMongo } from '#lambda/mongodb/mongodb.js';
 import { ProjectUpdator } from '#lambda/project/project.js';
 import { ProjectSessionUpdator } from '#lambda/projectSession/projectSession.js';
 import { ProjectSessionsSkillUpdator } from '#lambda/projectSessionsSkill/projectSessionsSkill.js';
 import { ProjectsUserUpdator } from '#lambda/projectsUser/projectsUser.js';
+import { PromoUpdator } from '#lambda/promo/promo.js';
 import { QuestsUserUpdator } from '#lambda/questsUser/questsUser.js';
 import { initSeine } from '#lambda/request/initSeine.js';
 import { ScaleTeamUpdator } from '#lambda/scaleTeam/scaleTeam.js';
@@ -55,11 +58,13 @@ const main = async (): Promise<void> => {
   const updators: LambdaUpdator[] = [
     // todo: 현재는 transfer 대응을 위해 무조건 campus user 부터 갱신해야 함.
     CampusUserUpdator,
+    CoalitionUpdator,
+    LevelUpdator,
     ProjectsUserUpdator,
     TeamUpdator,
     CursusUserUpdator,
+    PromoUpdator,
     ExamUpdator,
-    LocationUpdator,
     ScoreUpdator,
     QuestsUserUpdator,
     EventUpdator,
@@ -73,6 +78,10 @@ const main = async (): Promise<void> => {
     TitlesUserUpdator,
     SkillUpdator,
     UserUpdator,
+    // todo: locations 과거 이력이 방대해서 앞쪽에 있으면 예산을 거의 다 써버려
+    // 뒤쪽 업데이터들이 밀렸음. 다른 것들이 우선 예산을 쓰고 남는 걸로 진행하도록
+    // 맨 뒤로 옮김 (daily_logtimes 도 여기서 같이 갱신됨).
+    LocationUpdator,
     ActiveUserUpdator,
   ];
 

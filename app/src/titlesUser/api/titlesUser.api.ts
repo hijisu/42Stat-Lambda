@@ -1,21 +1,20 @@
 import { titlesUserSchema } from '#lambda/titlesUser/api/titlesUser.schema.js';
-import { FtApiURLBuilder } from '#lambda/util/FtApiURLBuilder.js';
 import { parseFromDtoMany } from '#lambda/util/parseFromDto.js';
 import { z } from 'zod';
 
 export type TitlesUser = z.infer<typeof titlesUserSchema>;
 
-export const TITLES_USER_EP = 'titles_users';
-
 /**
  *
  * @description
- * 아무런 필터를 사용할 수 없기 때문에 그냥 보내야 합니다.
+ * `/v2/titles_users` 목록 endpoint 는 필터를 지원하지 않아 42 네트워크 전체를
+ * 매번 다시 받아와야 했습니다. 대신 유저별 endpoint(`/v2/users/{id}/titles_users`)로
+ * 우리가 이미 알고 있는 유저 id만 조회하도록 바꿨습니다.
  */
-const ALL = (): URL => new FtApiURLBuilder(TITLES_USER_EP).toURL();
+const BY_USER_ID = (userId: number): string => `users/${userId}/titles_users`;
 
 export const TITLES_USER_API = {
-  ALL,
+  BY_USER_ID,
 } as const;
 
 export const parseTitlesUsers = (dtos: object[]): TitlesUser[] =>

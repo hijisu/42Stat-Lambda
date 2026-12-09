@@ -1,12 +1,12 @@
+import { getStudentIds } from '#lambda/cursusUser/cursusUser.js';
 import { LambdaMongo } from '#lambda/mongodb/mongodb.js';
-import { fetchAllPages } from '#lambda/request/fetchAllPages.js';
+import { fetchArraysByIds } from '#lambda/request/fetchArraysByIds.js';
 import {
   TITLES_USER_API,
   TitlesUser,
   parseTitlesUsers,
 } from '#lambda/titlesUser/api/titlesUser.api.js';
 import {
-  At_00_Action,
   FetchApiAction,
   LogAsyncEstimatedTime,
   UpdateAction,
@@ -19,32 +19,35 @@ export class TitlesUserUpdator {
   /**
    *
    * @description
-   * @see updateAll   A: 전체 titlesUser
+   * @see updateAll   A: 우리가 이미 알고 있는(cursus_users) 유저들의 titlesUser
    *
-   * 2023-05 기준
-   * 필요 요청 수: A(150 ~ )
-   * 예상 소요 시간: 3분 이상
-   *
-   * 아무런 인자를 넘길 수 없기 때문에, 테스트 요청을 하나 보내어 받아와야 함.
-   * 응답에 아무런 규칙성이 없기 때문에 처음부터 다 받아와야함.
-   * 선형적으로 이 시간이 증가할텐데, 마땅한 대책이 없음. 별도의 람다 함수로 분리하는 것도 고려해야할 듯.
+   * 예전엔 `/v2/titles_users` 목록 endpoint(필터 불가)로 42 네트워크 전체를 매번
+   * 새로 받아와야 해서, 네트워크가 커질수록 선형적으로 느려지는 문제가 있었습니다.
+   * 대신 유저별 endpoint(`/v2/users/{id}/titles_users`)로 우리가 이미 아는
+   * 유저 id만 조회하도록 바꿔서, 소요 시간이 42 전체 규모가 아니라 우리 캠퍼스
+   * 인원 수에만 비례하도록 했습니다.
    */
   static async update(mongo: LambdaMongo): Promise<void> {
     await TitlesUserUpdator.updateAll(mongo);
   }
 
-  @At_00_Action
   @UpdateAction
   @LogAsyncEstimatedTime
   private static async updateAll(mongo: LambdaMongo): Promise<void> {
-    const titlesUsers = await TitlesUserUpdator.fetchAll();
+    const studentIds = await getStudentIds(mongo);
+    const titlesUsers = await TitlesUserUpdator.fetchByUserIds(studentIds);
 
     await mongo.upsertManyById(TITLES_USER_COLLECTION, titlesUsers);
   }
 
   @FetchApiAction
-  private static async fetchAll(): Promise<TitlesUser[]> {
-    const titlesUserDtos = await fetchAllPages(TITLES_USER_API.ALL(), 1, 100);
+  private static async fetchByUserIds(
+    userIds: number[],
+  ): Promise<TitlesUser[]> {
+    const titlesUserDtos = await fetchArraysByIds(
+      TITLES_USER_API.BY_USER_ID,
+      userIds,
+    );
 
     return parseTitlesUsers(titlesUserDtos);
   }

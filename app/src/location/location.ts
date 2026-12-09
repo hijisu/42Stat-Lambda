@@ -6,7 +6,7 @@ import {
   isCluster,
   parseLocations,
 } from '#lambda/location/api/location.api.js';
-import { LambdaMongo } from '#lambda/mongodb/mongodb.js';
+import { LOG_COLLECTION, LambdaMongo } from '#lambda/mongodb/mongodb.js';
 import { fetchAllPages } from '#lambda/request/fetchAllPages.js';
 import { fetchByIds } from '#lambda/request/fetchByIds.js';
 import {
@@ -18,6 +18,12 @@ import { hasId } from '#lambda/util/hasId.js';
 
 export const LOCATION_COLLECTION = 'locations';
 export const DAILY_LOGTIME_COLLECTION = 'daily_logtimes';
+
+// 과거 이력을 한 번에 다 가져오려 하면 요청이 폭증해 매번 실패하므로, 최근 데이터부터
+// 정상 궤도에 올리고 과거는 이 청크 단위로 조금씩 뒤로 채워나갑니다.
+const BACKFILL_LOG_KEY = 'locations_backfill';
+const BACKFILL_FLOOR = new Date('2024-02-26T00:00:00.000Z'); // 42경산 개교일
+const BACKFILL_CHUNK_MS = 1000 * 60 * 60 * 24 * 3; // 3일씩
 
 type LocationsPerUser = {
   userId: number;
@@ -53,6 +59,7 @@ export class LocationUpdator {
   @UpdateAction
   static async update(mongo: LambdaMongo, end: Date): Promise<void> {
     await LocationUpdator.updatePrevOngoing(mongo);
+    await LocationUpdator.backfillEnded(mongo);
 
     await mongo.withCollectionUpdatedAt({
       end,
@@ -60,7 +67,18 @@ export class LocationUpdator {
       callback: async (start, end) => {
         await LocationUpdator.updateOngoing(mongo, start, end);
         await LocationUpdator.updateEnded(mongo, start, end);
-        await LocationUpdator.updateDailyLogtime(mongo, end);
+        await LocationUpdator.updateDailyLogtime(
+          mongo,
+          new Date(
+            new Date(end.getTime() - 1000 * 60 * 60 * 24 * 31).setUTCHours(
+              15,
+              0,
+              0,
+              0,
+            ),
+          ),
+          end,
+        );
       },
     });
   }
@@ -125,6 +143,54 @@ export class LocationUpdator {
   /**
    *
    * @description
+   * 과거 이력을 한 번에 다 가져오려 하면 요청이 폭증해 실패하므로, 매 실행마다
+   * BACKFILL_CHUNK_MS 만큼만 과거로 이동하며 조금씩 채웁니다. 일반 updateEnded 와
+   * 별개의 커서(BACKFILL_LOG_KEY)를 씁니다.
+   */
+  @UpdateAction
+  @LogAsyncEstimatedTime
+  private static async backfillEnded(mongo: LambdaMongo): Promise<void> {
+    const logDoc = await mongo
+      .db()
+      .collection<{ updatedAt: Date }>(LOG_COLLECTION)
+      .findOne({ collection: BACKFILL_LOG_KEY });
+
+    const cursor = logDoc?.updatedAt ?? new Date();
+
+    if (cursor <= BACKFILL_FLOOR) {
+      return;
+    }
+
+    const chunkStart = new Date(
+      Math.max(cursor.getTime() - BACKFILL_CHUNK_MS, BACKFILL_FLOOR.getTime()),
+    );
+
+    const studentIds = await getStudentIds(mongo);
+
+    const ended = await LocationUpdator.fetchEnded(chunkStart, cursor).then(
+      (locations) =>
+        locations.filter(
+          (location) =>
+            isCluster(location) && hasId(studentIds, location.user.id),
+        ),
+    );
+
+    await mongo.upsertManyById(LOCATION_COLLECTION, ended);
+    await LocationUpdator.updateDailyLogtime(mongo, chunkStart, cursor);
+
+    await mongo
+      .db()
+      .collection(LOG_COLLECTION)
+      .updateOne(
+        { collection: BACKFILL_LOG_KEY },
+        { $set: { updatedAt: chunkStart } },
+        { upsert: true },
+      );
+  }
+
+  /**
+   *
+   * @description
    * location api 에 버그가 생기면 end_at 이 null 인 상태로 존재하기 때문에,
    * 기존에 있던 location 들의 점검이 필요함.
    */
@@ -168,17 +234,9 @@ export class LocationUpdator {
   @LogAsyncEstimatedTime
   private static async updateDailyLogtime(
     mongo: LambdaMongo,
+    start: Date,
     end: Date,
   ): Promise<void> {
-    const start = new Date(
-      new Date(end.getTime() - 1000 * 60 * 60 * 24 * 31).setUTCHours(
-        15,
-        0,
-        0,
-        0,
-      ),
-    );
-
     const locations = await LocationUpdator.findLocationsPerUserByDate(
       mongo,
       start,

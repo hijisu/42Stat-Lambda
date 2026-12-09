@@ -7,6 +7,9 @@ import { LogAsyncEstimatedTime, UpdateAction } from '#lambda/util/decorator.js';
 import { z } from 'zod';
 
 const MV_ACTIVE_USER_COLLECTION = 'mv_active_user_counts';
+// 42경산 개교일. 이 집계는 scale_teams/daily_logtimes 를 읽는 순수 로컬 연산이라
+// (42 API 호출 없음) 매번 개교일까지 전체 범위로 다시 계산해도 비용이 없습니다.
+const CAMPUS_OPEN_AT = new Date('2024-02-26T00:00:00.000Z');
 
 const activeUserCountSchema = z.object({
   date: z.date(),
@@ -33,10 +36,6 @@ export class ActiveUserUpdator {
     end: Date,
   ): Promise<void> {
     const userIdSetByMonth = new Map<number, Set<number>>();
-    const twoMonthAgo = new DateWrapper(end)
-      .startOfMonth()
-      .moveMonth(-2)
-      .toDate();
 
     //#region scaleTeam
     const scaleTeamUserGroupList = await mongo
@@ -46,7 +45,7 @@ export class ActiveUserUpdator {
         {
           $match: {
             beginAt: {
-              $gte: twoMonthAgo,
+              $gte: CAMPUS_OPEN_AT,
               $lt: end,
             },
           },
@@ -113,7 +112,7 @@ export class ActiveUserUpdator {
         {
           $match: {
             date: {
-              $gte: twoMonthAgo,
+              $gte: CAMPUS_OPEN_AT,
               $lt: end,
             },
           },

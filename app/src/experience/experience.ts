@@ -116,8 +116,8 @@ export class ExperienceUpdator {
 
           return acc;
         } catch (e) {
-          console.error(projectsUser.user.id);
-          throw e;
+          console.error('experience calc skipped for user', projectsUser.user.id, e);
+          return acc;
         }
       },
       [],
@@ -244,7 +244,11 @@ function assertsDataConsistency(
   projectsUser: UpdatedProjectsUser,
 ): asserts projectsUser is Required<UpdatedProjectsUser> {
   if (!projectsUser.cursusUser) {
-    throw new LambdaError('data consistency', projectsUser);
+    throw new LambdaError('data consistency: cursusUser missing', projectsUser);
+  }
+
+  if (!projectsUser.currTeam) {
+    throw new LambdaError('data consistency: currTeam missing', projectsUser);
   }
 }
 

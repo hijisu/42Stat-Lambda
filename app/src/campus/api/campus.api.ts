@@ -1,1 +1,1 @@
-export const SEOUL_CAMPUS_ID = 29;
+export const SEOUL_CAMPUS_ID = 69;

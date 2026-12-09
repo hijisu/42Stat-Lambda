@@ -11,7 +11,8 @@ export const initSeine = async (): Promise<void> => {
   const clientId = process.env.API_CLIENT_ID;
   assertEnvExist(clientId);
 
-  const clientSecret = await getClientSecretFromAws();
+  const clientSecret =
+    process.env.API_CLIENT_SECRET ?? (await getClientSecretFromAws());
 
   await seine.updateApiClient({ clientId, clientSecret });
 };
